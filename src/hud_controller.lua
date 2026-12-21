@@ -236,7 +236,7 @@ local function fistDotStatus(parts)
 end
 
 function Hud.new(warn)
-    local container, dot, layout, launcherController
+    local container, dot, layout, launcherController, smartOutro
     local custom = {}
     local customFailed = {}
     local spread, aiming, sprinting, triadDistance
@@ -310,6 +310,31 @@ function Hud.new(warn)
         setHidden(group.deadeye, false)
     end
 
+    local function restoreSmartOutro(force)
+        if smartOutro and (force or not IsDefined(smartOutro.root) or not visible(smartOutro.root)) then
+            restore(smartOutro)
+            smartOutro = nil
+        end
+    end
+
+    local function hideSmartFallbackOutro(controller)
+        if not IsDefined(controller) or not controller:IsActive()
+            or classOf(controller) ~= "CrosshairGameController_Smart_Rifl" then return end
+        restoreSmartOutro(true)
+        local paths = {}
+        for _, path in ipairs(partPaths.CrosshairGameController_Smart_Rifl) do
+            if path:find("^reticle_no_smart_link/") then paths[#paths + 1] = path end
+        end
+        -- Smart's ordinary fallback can remain visible after its controller stops.
+        smartOutro = {
+            root = controller:GetRootWidget(),
+            parts = markList(resolveParts(controller, paths)),
+            deadeye = markList(resolveParts(controller, deadeyePaths.CrosshairGameController_Smart_Rifl)),
+        }
+        setHidden(smartOutro.parts, true)
+        setHidden(smartOutro.deadeye, true)
+    end
+
     local function restoreOutgoing(force)
         for group in pairs(outgoing) do
             if force or not IsDefined(group.root) or not visible(group.root) then
@@ -335,6 +360,7 @@ function Hud.new(warn)
     end
 
     local function release()
+        restoreSmartOutro(true)
         restore(layout)
         fade(layout, 100)
         restoreOutgoing(true)
@@ -505,6 +531,7 @@ function Hud.new(warn)
 
     local function apply(state, decision, debug, observed, reason, opacity, crosshairOverride)
         opacity = opacity or 100
+        restoreSmartOutro(false)
         local launcher = state.context == "launcher"
         local main = launcher and state.left or state.right or state.left
         local weaponHud = state.active and state.drawn and (not state.context or launcher)
@@ -543,6 +570,7 @@ function Hud.new(warn)
             restoreOutgoing(false)
             return "waiting for active reticle"
         end
+        if smartOutro and class == "CrosshairGameController_Smart_Rifl" then restoreSmartOutro(true) end
 
         local function ordinaryWeapon(weapon)
             if not weapon or (weapon.evolution ~= "power" and weapon.evolution ~= "tech") then return false end
@@ -680,6 +708,7 @@ function Hud.new(warn)
 
     return {
         apply = apply, attach = attach, clear = clear, release = release, syncColor = syncColor, updateSpread = updateSpread,
+        hideSmartFallbackOutro = hideSmartFallbackOutro,
         isAttached = function() return IsDefined(container) end,
     }
 end

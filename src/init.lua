@@ -94,6 +94,9 @@ registerForEvent("onInit", guarded("Initialization failed", function()
     hook(ObserveAfter, controller, "OnPSMCrosshairStateChanged", reticleChanged)
     hook(ObserveAfter, controller, "UpdateCrosshairState", reticleChanged)
     hook(ObserveAfter, controller, "OnPreIntro", reticleChanged)
+    hook(ObserveBefore, controller, "OnPreOutro", function(self)
+        if not isPassive() and hud.isAttached() then hud.hideSmartFallbackOutro(self) end
+    end)
     hook(ObserveAfter, controller, "OnPreOutro", changed)
     hook(ObserveAfter, controller, "UpdateCrosshairGUIState", function(self)
         if not isPassive() then hud.syncColor(self) end

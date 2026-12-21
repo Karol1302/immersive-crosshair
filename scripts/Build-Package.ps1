@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 [CmdletBinding()]
-param([switch]$Performance)
+param([switch]$Performance, [switch]$Diagnostics)
 
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
@@ -8,11 +8,11 @@ $version = (Get-Content -Raw -LiteralPath (Join-Path $project 'VERSION')).Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$') { throw 'Invalid release version.' }
 
 . (Join-Path $PSScriptRoot 'Build-Runtime.ps1')
-$runtime = Get-ModRuntime -Project $project -Performance:$Performance
+$runtime = Get-ModRuntime -Project $project -Performance:$Performance -Diagnostics:$Diagnostics
 
 $dist = Join-Path $project 'dist'
 New-Item -ItemType Directory -Path $dist -Force | Out-Null
-$suffix = if ($Performance) { '-performance-test' } else { '' }
+$suffix = if ($Performance) { '-performance-test' } elseif ($Diagnostics) { '-switch-fix-test' } else { '' }
 $zipPath = Join-Path $dist "Immersive-Crosshair-$version$suffix.zip"
 $tempPath = Join-Path $dist ([guid]::NewGuid().ToString() + '.tmp')
 $installPath = 'bin/x64/plugins/cyber_engine_tweaks/mods/immersive_crosshair'

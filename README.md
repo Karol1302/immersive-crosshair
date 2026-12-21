@@ -4,6 +4,8 @@ A small crosshair mod for Cyberpunk 2077. Hide the crosshair, use a dot, or keep
 
 By default, regular guns have no crosshair, Smart weapons keep their reticle, and a dot normally appears when aiming with throwables or two weapons. Melee weapons, fists and arm cyberware start with no reticle.
 
+**Download:** [Immersive Crosshair on Nexus Mods](https://www.nexusmods.com/cyberpunk2077/mods/39139)
+
 ## Requirements
 
 - [Cyber Engine Tweaks](https://www.nexusmods.com/cyberpunk2077/mods/107)
@@ -19,7 +21,7 @@ To uninstall, disable the mod in Vortex or delete the `immersive_crosshair` fold
 
 ## Compatibility
 
-Tested during development on game version 2.5. Older versions haven't been tested. Other crosshair mods may conflict.
+Tested during development on game versions 2.5 and 2.5.1. Older versions haven't been tested. Other crosshair mods may conflict.
 
 Native dual wield, [Dual Wield Anything and Everything](https://www.nexusmods.com/cyberpunk2077/mods/35667) and [Expanded Dual Wielding](https://www.nexusmods.com/cyberpunk2077/mods/35626) have had some in-game testing. Not every combination has been checked.
 
