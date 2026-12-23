@@ -121,6 +121,7 @@ function Config.normalize(data)
     end
     if oldSchema < 6 and data.weaponType.smart == "frame" then data.weaponType.smart = "vanilla" end
     if oldSchema < 7 then data.weaponType.gorillaArms = data.weaponType.gorillaArms or data.weaponType.fists end
+    if data.weaponType.pistol == "dotHipVanillaAds" then data.weaponType.pistol = "dot" end
     if not contains(Rules.profiles, data.activeProfile) then data.activeProfile = "minimalDualAds" end
     local defaults = Rules.preset(data.activeProfile)
     if not contains(Rules.singleModes, data.general.single) then data.general.single = defaults.single end

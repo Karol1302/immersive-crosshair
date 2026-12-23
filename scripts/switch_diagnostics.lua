@@ -45,7 +45,7 @@ local SwitchTrace = (function()
 
     local trace = {}
     function trace.start()
-        safe(function() log("START diagnostic build 1.0.1-beta.2 fix-test; weapon=name/id/itemType/type/evolution/metadataReady") end)
+        safe(function() log("START diagnostic build 1.0.2-beta.3 menu test; weapon=name/id/itemType/type/evolution/metadataReady") end)
     end
     function trace.event(class, method)
         if not events[method] then return end

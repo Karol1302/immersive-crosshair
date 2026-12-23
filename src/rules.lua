@@ -2,6 +2,7 @@ local Rules = {}
 
 Rules.profiles = { "minimalDualAds", "smartOnly", "vanilla", "custom" }
 Rules.modes = { "vanilla", "none", "dot" }
+Rules.firearmModes = { "vanilla", "none", "dot", "dotHipVanillaAds" }
 Rules.crosshairOverrides = { "off", "brackets", "triad" }
 Rules.nativeDotModes = { "dot", "none" }
 Rules.behaviorModes = { "vanilla", "none", "dot", "vanillaAds", "dotAds", "dotHipVanillaAds" }
@@ -23,11 +24,21 @@ local function decide(mode, ads, reason)
     return mode, reason
 end
 
-local function pairMode(weapon, config, ads)
+local function pistolMode(mode, ads, reticleAiming, reason)
+    if mode ~= "dot" then return decide(mode, ads, reason) end
+    if reticleAiming == nil then return ads and "vanilla" or "dot", reason end
+    if reticleAiming then return "vanilla", reason end
+    if ads then return "none", reason end
+    return "dot", reason
+end
+
+local function pairMode(weapon, config, ads, reticleAiming)
     local kind = weapon.weaponType or "unknown"
     if kind == "throwing" then return decide(config.general.throwing, ads) end
     if weapon.evolution == "smart" then kind = "smart" end
-    return config.weaponType[kind] or config.weaponType.unknown
+    local mode = config.weaponType[kind] or config.weaponType.unknown
+    if kind == "pistol" then return pistolMode(mode, ads, reticleAiming) end
+    return decide(mode, ads)
 end
 
 local function pairDecision(state, config)
@@ -38,7 +49,7 @@ local function pairDecision(state, config)
         return "vanilla", "sniper.ads"
     end
     local priority = { none = 1, dot = 2, vanilla = 3 }
-    local a, b = pairMode(right, config, state.ads), pairMode(left, config, state.ads)
+    local a, b = pairMode(right, config, state.ads, state.reticleAiming), pairMode(left, config, state.ads, state.reticleAiming)
     if not priority[a] or not priority[b] then return "vanilla", "incompleteState" end
     return priority[a] >= priority[b] and a or b, "dual.weaponTypes"
 end
@@ -50,10 +61,11 @@ end
 
 function Rules.typeModes(kind)
     if kind == "melee" or kind == "fists" then return Rules.nativeDotModes end
-    if kind == "smart" or kind == "gorillaArms" or kind == "mantisBlades" or kind == "monowire" or kind == "launcher" then
+    if kind == "pistol" then return Rules.modes end
+    if kind == "sniperRifle" or kind == "gorillaArms" or kind == "mantisBlades" or kind == "monowire" or kind == "launcher" then
         return Rules.modes
     end
-    return Rules.modes
+    return Rules.firearmModes
 end
 
 function Rules.evaluate(state, config)
@@ -93,7 +105,8 @@ function Rules.evaluate(state, config)
         return decide(config.general.single, ads, "single")
     end
     if weapon and weapon.evolution == "smart" then kind = "smart" end
-    return config.weaponType[kind] or config.weaponType.unknown, "weaponType." .. kind
+    if kind == "pistol" then return pistolMode(config.weaponType.pistol, ads, state.reticleAiming, "weaponType.pistol") end
+    return decide(config.weaponType[kind] or config.weaponType.unknown, ads, "weaponType." .. kind)
 end
 
 function Rules.preset(profile)

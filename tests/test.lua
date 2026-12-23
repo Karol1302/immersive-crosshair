@@ -155,7 +155,29 @@ exitingScope.reticleAiming = true
 expect("vanilla", Rules.evaluate(exitingScope, config), "Keep the custom dot out of the scope during aim exit")
 config.weaponType.pistol = "dot"
 expect("dot", Rules.evaluate(state(power, nil, false, false), config), "Per-type dot from the hip")
-expect("dot", Rules.evaluate(state(power, nil, true, false), config), "Per-type dot while aiming")
+expect("vanilla", Rules.evaluate(state(power, nil, true, false), config), "Pistol dot uses native HUD while aiming")
+do
+    local cfg = Config.normalize({ schemaVersion = Config.schemaVersion, activeProfile = "custom", weaponType = { pistol = "dotHipVanillaAds", shotgun = "none" } })
+    expect("dot", cfg.weaponType.pistol, "Migrate beta pistol setting to simplified Dot")
+    expect("dot", Rules.evaluate(state(power, nil, false, false), cfg), "Per-type hip dot is visible")
+    expect("vanilla", Rules.evaluate(state(power, nil, true, false), cfg), "Per-type ADS follows native HUD")
+    local transition = state(power, nil, true, false)
+    transition.reticleAiming = false
+    expect("none", Rules.evaluate(transition, cfg), "Suppress marks until the ADS HUD state arrives")
+    transition.reticleAiming = true
+    expect("vanilla", Rules.evaluate(transition, cfg), "Give control to the game after ADS HUD state arrives")
+    transition.ads = false
+    expect("vanilla", Rules.evaluate(transition, cfg), "Keep native HUD while leaving ADS")
+    transition.reticleAiming = false
+    expect("dot", Rules.evaluate(transition, cfg), "Restore dot after leaving ADS")
+    local mixed = state(power, tech, false, true)
+    mixed.dualMod = true
+    expect("dot", Rules.evaluate(mixed, cfg), "Mixed pair compares the resolved hip mode")
+    mixed.ads = true
+    expect("vanilla", Rules.evaluate(mixed, cfg), "Mixed pair compares the resolved ADS mode")
+    mixed.dualMod = false
+    expect("dot", Rules.evaluate(mixed, cfg), "Native dual wield retains its shared rule")
+end
 expect("none", Rules.evaluate(pair, config), "Single weapon types do not affect a pair")
 config.weaponType.smart = "none"
 expect("none", Rules.evaluate(state(smart, nil, true, false), config), "Smart has the same None mode")
@@ -293,13 +315,13 @@ controls["Active Profile"].callback(2)
 expect("smartOnly", config.activeProfile, "Menu selects profile")
 expect(1, updates, "Menu synchronization suppresses nested callbacks")
 expect("Immersive, Smart Only, Vanilla, Custom", table.concat(controls["Active Profile"].labels, ", "), "Simplified profiles")
-expect("Vanilla, None, Dot", table.concat(controls.Pistols.labels, ", "), "Firearm reticle choices")
+expect("Vanilla, None, Dot", table.concat(controls.Pistols.labels, ", "), "Simplified pistol choices")
 expect("Off, E3 Crosshair, Crysis Crosshair", table.concat(controls["Override Default Crosshair"].labels, ", "), "Global override choices")
 expect("/immersiveCrosshairRules/experimental", controls["Override Default Crosshair"].path, "Override is in Experimental")
 expect(nil, controls["Smart Weapon Priority"], "Smart priority is absent from the menu")
 expect(nil, controls["Enable Debug Logging"], "Debug toggle is absent from the menu")
 expect(nil, controls["Current Weapon and Rule"], "Snapshot button is absent from the menu")
-expect("Vanilla, None, Dot", table.concat(controls["Smart Weapons"].labels, ", "), "Smart uses the standard weapon choices")
+expect("Vanilla, None, Dot, Dot Hip / Vanilla ADS", table.concat(controls["Smart Weapons"].labels, ", "), "Smart uses the standard weapon choices")
 for _, label in ipairs({ "Mantis Blades", "Monowire", "Projectile Launch System" }) do
     expect("Vanilla, None, Dot", table.concat(controls[label].labels, ", "), label .. " has independent choices")
 end
@@ -554,6 +576,10 @@ expect(false, fluffMark.visible, "None hides the Smart frame decorations")
 expect(false, fluffText.visible, "None hides the Smart frame text")
 expect(true, smartLock.visible, "None preserves the separate Smart lock holder")
 expect(0, root.writes, "No container writes")
+expect("menu: holding reticle marks", hud.apply({active = false, context = "menu"}, "vanilla", false, nil, "menu"), "Menu retains owned reticle marks")
+expect(false, mark.visible, "Menu does not reveal the hidden crosshair")
+expect(false, smartDeadeyeDot.visible, "Menu does not reveal hidden Deadeye marks")
+expect(true, smartLock.visible, "Menu does not hide Smart targeting")
 expect("native Smart frame visible", hud.apply(pair, "vanilla", true), "Report whether the native frame is visible")
 expect(true, mark.visible, "Restore owned mark")
 expect(true, smartDeadeyeDot.visible, "Vanilla restores the Deadeye indicator")
@@ -669,6 +695,19 @@ expect(false, sideMark.visible, "Simple reticle hides native rectangle marks")
 expect(false, yellowDot.visible, "Simple reticle hides the yellow Deadeye dot")
 expect(0, deadeye.writes, "Deadeye controller owns the parent visibility")
 expect(true, activeRoot.visible, "Simple reticle leaves its root visible")
+hud.apply({active = false, context = "menu"}, "vanilla", false, nil, "menu")
+expect(false, centerMark.visible, "Keep the ordinary center hidden in menus")
+expect(false, sideMark.visible, "Keep ordinary side marks hidden in menus")
+hud.apply(state(power, nil, false, false), "none", false, nil, "weaponType.pistol")
+expect(false, sideMark.visible, "Returning to None does not reveal native marks")
+hud.apply({active = false, context = "menu"}, "vanilla", false, nil, "menu")
+hud.apply(state(power, nil, false, false), "vanilla", false, nil, "weaponType.pistol")
+expect(true, centerMark.visible, "Vanilla restores native center after menu")
+expect(true, sideMark.visible, "Vanilla restores native sides after menu")
+hud.apply(state(power, nil, false, false), "none", false, nil, "weaponType.pistol")
+hud.apply({active = false, context = "menu"}, "vanilla", false, nil, "menu")
+hud.release()
+expect(true, sideMark.visible, "Disabling while in menu restores native marks")
 hud.apply(state(power, nil, false, false), "vanilla", false, nil, "weaponType.pistol", 50)
 expect(0.5, centerMark.opacity, "Apply opacity to native reticle")
 centerMark.opacity = 0.8

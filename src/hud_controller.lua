@@ -535,6 +535,12 @@ function Hud.new(warn)
         local launcher = state.context == "launcher"
         local main = launcher and state.left or state.right or state.left
         local weaponHud = state.active and state.drawn and (not state.context or launcher)
+        if reason == "menu" and decision == "vanilla" then
+            hideDot()
+            hideCustom()
+            restoreOutgoing(false)
+            return "menu: holding reticle marks"
+        end
         if decision == "vanilla" and (not weaponHud or reason == "disabled" or (reason == "profile.vanilla" and opacity == 100 and (not crosshairOverride or crosshairOverride == "off")) or reason == "incompleteState") then
             if reason == "safe" or (not state.context and (reason == "holstered" or reason == "incompleteState")) then
                 hideDot()
