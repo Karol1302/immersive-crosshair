@@ -5,7 +5,8 @@ local Settings = {}
 local tab = "/immersiveCrosshairRules"
 local categories = {
     { "general", "General" }, { "combat", "Combat Rules" }, { "weapons", "Weapon Types" },
-    { "appearance", "Appearance" }, { "experimental", "Experimental" },
+    { "colorNative", "Vanilla Color" }, { "hostileNative", "Vanilla Enemy Color" },
+    { "colorDot", "Dot Color" }, { "hostileDot", "Dot Enemy Color" },
 }
 local titles = {
     minimalDualAds = "Immersive", smartOnly = "Smart Only", vanilla = "Vanilla", custom = "Custom",
@@ -16,7 +17,6 @@ local titles = {
     fists = "Fists", gorillaArms = "Gorilla Arms", mantisBlades = "Mantis Blades", monowire = "Monowire",
     launcher = "Projectile Launch System", unknown = "Unknown / Modded Weapons",
     smart = "Smart Weapons",
-    off = "Off", brackets = "E3 Crosshair", triad = "Crysis Crosshair",
 }
 local standaloneTypes = { sniperRifle = true, melee = true, fists = true, gorillaArms = true,
     mantisBlades = true, monowire = true, launcher = true }
@@ -25,6 +25,7 @@ local function indexOf(values, current)
     for index, value in ipairs(values) do
         if value == current then return index end
     end
+
     return 1
 end
 
@@ -103,14 +104,78 @@ function Settings.bind(ui, cfg, change, log)
         mode("weapons", titles[key], modes, "weaponType", key)
     end
 
-    local opacity = ui.addRangeInt(tab .. "/appearance", "Reticle Opacity", "", 0, 100, 5, cfg.opacity, defaults.opacity,
-        function(value) if not syncing then edit(cfg, "opacity", value, false) end end)
-    handles[#handles + 1] = { handle = opacity, get = function() return cfg.opacity end }
-
-    selector("experimental", "Override Default Crosshair", Rules.crosshairOverrides,
-        function() return cfg.crosshairOverride end, defaults.crosshairOverride,
-        function(value) edit(cfg, "crosshairOverride", value, false) end,
-        "E3 and Crysis replace the standard firearm crosshair, even when set to None or Dot. Smart and cyberware crosshairs stay unchanged.")
+    for _, entry in ipairs({
+        { "native", "colorNative", false }, { "native", "hostileNative", true },
+        { "dot", "colorDot", false }, { "dot", "hostileDot", true },
+    }) do
+        local key, path, enemy = entry[1], entry[2], entry[3]
+        if not enemy then
+            local opacityKey = key == "native" and "opacityNative" or "opacityDot"
+            local opacity = ui.addRangeInt(tab .. "/" .. path, "Opacity", "", 0, 100, 5,
+                cfg[opacityKey], defaults[opacityKey], function(value) edit(cfg, opacityKey, value, false) end)
+            handles[#handles + 1] = { handle = opacity, get = function() return cfg[opacityKey] end }
+        end
+        local enabledKey = enemy and "hostileEnabled" or "enabled"
+        local channels = enemy and { "hostileRed", "hostileGreen", "hostileBlue" } or { "red", "green", "blue" }
+        local function color() return cfg.colors[key] end
+        local sliders, preview = {}, nil
+        local function availability()
+            local enabled = color()[enabledKey]
+            for _, slider in ipairs(sliders) do
+                pcall(function()
+                    if slider.controller then
+                        local root = slider.controller:GetRootWidget()
+                        root:SetInteractive(enabled)
+                        root:SetOpacity(enabled and 1 or 0.35)
+                    end
+                end)
+            end
+            if preview then pcall(function() if IsDefined(preview) then preview:SetOpacity(enabled and 1 or 0.35) end end) end
+        end
+        local function updatePreview()
+            if preview then pcall(function()
+                if IsDefined(preview) then preview:SetTintColor(color()[channels[1]], color()[channels[2]], color()[channels[3]], 255) end
+            end) end
+        end
+        local label = enemy and "Custom Enemy Color" or "Fixed Color"
+        local handle = ui.addSwitch(tab .. "/" .. path, label, "", color()[enabledKey], false,
+            function(value) edit(color(), enabledKey, value, false); availability() end)
+        handles[#handles + 1] = { handle = handle, get = function() return color()[enabledKey] end }
+        for index, name in ipairs({ "Red", "Green", "Blue" }) do
+            local channel = channels[index]
+            local slider
+            slider = ui.addRangeInt(tab .. "/" .. path, name, "", 0, 255, 1,
+                color()[channel], defaults.colors[key][channel], function(value)
+                    if not syncing then
+                        if color()[enabledKey] then
+                            edit(color(), channel, value, false)
+                        else
+                            syncing = true
+                            local ok, err = pcall(ui.setOption, slider, color()[channel])
+                            syncing = false
+                            if not ok then log.warn("Could not reset disabled slider: " .. tostring(err)) end
+                        end
+                    end
+                    updatePreview()
+                end)
+            sliders[#sliders + 1] = slider
+            handles[#handles + 1] = { handle = slider, get = function() return color()[channel] end }
+        end
+        if ui.addCustom then
+            ui.addCustom(tab .. "/" .. path, function(parent)
+                local ok, err = pcall(function()
+                    local widget = NewObject("inkRectangleWidget")
+                    widget:SetSize(120, 20)
+                    widget:SetInteractive(false)
+                    widget:SetTintColor(color()[channels[1]], color()[channels[2]], color()[channels[3]], 255)
+                    widget:Reparent(parent)
+                    preview = widget
+                    availability()
+                end)
+                if not ok then log.warn("Color preview unavailable: " .. tostring(err)) end
+            end)
+        end
+    end
 
 end
 

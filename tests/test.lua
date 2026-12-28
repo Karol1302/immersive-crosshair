@@ -46,10 +46,16 @@ local betaConfig = Config.normalize({ schemaVersion = 12, dualModWeaponTypes = f
 expect(nil, betaConfig.dualModWeaponTypes, "Remove retired dual-wield mod switch")
 expect("dot", betaConfig.weaponType.pistol, "Keep weapon choices when removing the switch")
 expect("dotAds", betaConfig.general.dual, "Keep the normal dual rule when removing the switch")
-expect(100, config.opacity, "Default keeps native opacity")
-expect("off", config.crosshairOverride, "Crosshair override is off by default")
-expect("off", Config.normalize({ crosshairOverride = "invalid" }).crosshairOverride, "Reject invalid crosshair override")
-expect(100, Config.normalize({ opacity = 200 }).opacity, "Reject invalid opacity")
+expect(100, config.opacityNative, "Default keeps native opacity")
+expect(false, config.colors.dot.enabled, "Custom dot color is opt-in")
+local badColor = Config.normalize({ schemaVersion = 13, colors = { dot = { enabled = true, red = -1, green = 127, blue = 999 } } })
+expect(29, badColor.colors.dot.red, "Reject invalid red")
+expect(127, badColor.colors.dot.green, "Preserve a valid channel")
+expect(255, badColor.colors.dot.blue, "Reject invalid blue")
+expect(true, badColor.colors.dot.enabled, "Preserve valid color enable setting")
+expect(nil, config.crosshairOverride, "Experimental override is removed")
+expect(100, config.opacityDot, "Default dot opacity")
+expect(100, Config.normalize({ opacity = 200 }).opacityNative, "Reject invalid opacity")
 expect(nil, Config.normalize({ schemaVersion = 7, color = "red" }).color, "Retire the old color setting")
 local cyberware = {
     GetWeaponRecord = function() return {
@@ -222,7 +228,18 @@ expect(nil, migrated.debugLogging, "Retire legacy diagnostics alias")
 local alpha17 = Config.normalize({ schemaVersion = 9, debug = true, activeProfile = "custom", opacity = 55,
     weaponType = { pistol = "dot" }, general = { dual = "dotAds" } })
 expect(nil, alpha17.debug, "Remove previously enabled debug logging on upgrade")
-expect(55, alpha17.opacity, "Keep opacity on upgrade")
+expect(55, alpha17.opacityNative, "Keep native opacity on upgrade")
+expect(55, alpha17.opacityDot, "Keep dot opacity on upgrade")
+local alpha8Colors = Config.normalize({ schemaVersion = 14, opacity = 65, crosshairOverride = "triad",
+    colors = { native = { enabled = true, red = 123 }, dot = { hostileEnabled = true, hostileGreen = 45 },
+        custom = { enabled = true, red = 200 } } })
+expect(65, alpha8Colors.opacityNative, "Migrate shared opacity to native")
+expect(65, alpha8Colors.opacityDot, "Migrate shared opacity to dot")
+expect(nil, alpha8Colors.opacity, "Remove retired shared opacity")
+expect(nil, alpha8Colors.crosshairOverride, "Remove retired experimental override")
+expect(nil, alpha8Colors.colors.custom, "Remove retired experimental color")
+expect(123, alpha8Colors.colors.native.red, "Keep native color during migration")
+expect(45, alpha8Colors.colors.dot.hostileGreen, "Keep dot enemy color during migration")
 expect("dot", alpha17.weaponType.pistol, "Keep weapon settings on upgrade")
 expect("dotAds", alpha17.general.dual, "Keep dual wield settings on upgrade")
 expect("none", migrated.weaponType.smart, "Legacy Smart aim-only mode keeps its hip default in the type selector")
@@ -259,11 +276,11 @@ expect("dot", alpha9.weaponType.smart, "Keep an explicit Smart Dot selection")
 local alpha11 = Config.normalize({ schemaVersion = 6, weaponType = { fists = "dot" } })
 expect("dot", alpha11.weaponType.gorillaArms, "Gorilla Arms inherits the saved fists choice")
 local alpha16 = Config.normalize({ schemaVersion = 8, weaponType = { pistol = "dot" } })
-expect(100, alpha16.opacity, "Existing configurations retain full opacity")
+expect(100, alpha16.opacityNative, "Existing configurations retain full opacity")
 expect("dot", alpha16.weaponType.pistol, "Upgrade preserves firearm choices")
 local legacyReticles = Config.normalize({ schemaVersion = 10, activeProfile = "custom", general = { single = "triad" },
     weaponType = { pistol = "brackets", shotgun = "dot" } })
-expect("off", legacyReticles.crosshairOverride, "New global override stays off after upgrade")
+expect(nil, legacyReticles.crosshairOverride, "Legacy experimental override is removed")
 expect("vanilla", legacyReticles.general.single, "Legacy shared custom reticle migrates to vanilla")
 expect("vanilla", legacyReticles.weaponType.pistol, "Legacy custom weapon reticle migrates to vanilla")
 expect("dot", legacyReticles.weaponType.shotgun, "Other weapon settings survive migration")
@@ -280,7 +297,7 @@ for _, row in ipairs({
     expect(row[4], evolution, "Weapon evolution " .. tostring(row[2]))
 end
 
-local controls, updates = {}, 0
+local controls, updates, previews, controlsByPath = {}, 0, {}, {}
 local function control(label, callback)
     local value = { callback = callback }
     controls[label] = value
@@ -288,11 +305,12 @@ local function control(label, callback)
 end
 local ui = {
     addTab = function() end, addSubcategory = function() end, registerRestoreDefaultsCallback = function() end,
-    addSwitch = function(_, label, description, _, _, callback)
-        local handle = control(label, callback); handle.description = description; return handle
+    addCustom = function(path, callback) previews[path] = callback end,
+    addSwitch = function(path, label, description, _, _, callback)
+        local handle = control(label, callback); handle.description = description; controlsByPath[path .. "/" .. label] = handle; return handle
     end,
-    addRangeInt = function(_, label, description, _, _, _, _, _, callback)
-        local handle = control(label, callback); handle.description = description; return handle
+    addRangeInt = function(path, label, description, _, _, _, _, _, callback)
+        local handle = control(label, callback); handle.description = description; controlsByPath[path .. "/" .. label] = handle; return handle
     end,
     addSelectorString = function(path, label, description, labels, _, _, callback)
         local handle = control(label, callback)
@@ -311,13 +329,14 @@ local function change() updates = updates + 1 end
 local logger = { warn = error }
 Settings.bind(nil, config, change, logger)
 Settings.bind(ui, config, change, logger)
+controls.Red = controlsByPath["/immersiveCrosshairRules/colorNative/Red"]
+controls["Fixed Color"] = controlsByPath["/immersiveCrosshairRules/colorNative/Fixed Color"]
 controls["Active Profile"].callback(2)
 expect("smartOnly", config.activeProfile, "Menu selects profile")
 expect(1, updates, "Menu synchronization suppresses nested callbacks")
 expect("Immersive, Smart Only, Vanilla, Custom", table.concat(controls["Active Profile"].labels, ", "), "Simplified profiles")
 expect("Vanilla, None, Dot", table.concat(controls.Pistols.labels, ", "), "Simplified pistol choices")
-expect("Off, E3 Crosshair, Crysis Crosshair", table.concat(controls["Override Default Crosshair"].labels, ", "), "Global override choices")
-expect("/immersiveCrosshairRules/experimental", controls["Override Default Crosshair"].path, "Override is in Experimental")
+expect(nil, controls["Override Default Crosshair"], "Experimental override is removed from menu")
 expect(nil, controls["Smart Weapon Priority"], "Smart priority is absent from the menu")
 expect(nil, controls["Enable Debug Logging"], "Debug toggle is absent from the menu")
 expect(nil, controls["Current Weapon and Rule"], "Snapshot button is absent from the menu")
@@ -330,12 +349,10 @@ expect("Vanilla, None, Dot", table.concat(controls["Gorilla Arms"].labels, ", ")
 expect(nil, controls["Crosshair Color"], "Color selector was removed")
 expect("Dot, None", table.concat(controls["Melee Weapons"].labels, ", "), "Melee has two choices")
 for label, item in pairs(controls) do
-    if item.description ~= nil and label ~= "Override Default Crosshair" then
+    if item.description ~= nil then
         expect("", item.description, "Other settings have no tooltip descriptions")
     end
 end
-expect(true, controls["Override Default Crosshair"].description:find("None or Dot", 1, true) ~= nil,
-    "Experimental tooltip explains that it replaces None or Dot")
 expect(nil, controls["Scopes"], "Remove scope ADS menu control")
 expect("Vanilla, None, Dot", table.concat(controls["Sniper Rifles (Hip Fire)"].labels, ", "), "Sniper hip choices")
 expect("Vanilla, None, Dot, Vanilla While Aiming, Dot While Aiming, Dot Hip / Vanilla ADS",
@@ -351,13 +368,55 @@ expect("minimalDualAds", config.activeProfile, "Reset profile")
 expect(nil, controls["Use Weapon Types With Dual-Wield Mods"], "Retired dual-wield switch is absent")
 expect("none", config.weaponType.pistol, "Reset weapon rule")
 expect(4, updates, "One refresh per edit")
-controls["Reticle Opacity"].callback(50)
-expect(50, config.opacity, "Opacity slider updates settings")
-controls["Override Default Crosshair"].callback(2)
-expect("brackets", config.crosshairOverride, "Experimental selector chooses E3")
+controlsByPath["/immersiveCrosshairRules/colorNative/Opacity"].callback(50)
+controlsByPath["/immersiveCrosshairRules/colorDot/Opacity"].callback(30)
+expect(50, config.opacityNative, "Native opacity changes independently")
+expect(30, config.opacityDot, "Dot opacity changes independently")
 controls["Restore Defaults"].callback()
-expect(100, config.opacity, "Reset restores opacity")
-expect("off", config.crosshairOverride, "Reset disables crosshair override")
+expect(100, config.opacityNative, "Reset restores native opacity")
+expect(100, config.opacityDot, "Reset restores dot opacity")
+controls["Fixed Color"].callback(true)
+controls.Red.callback(123)
+expect(true, config.colors.native.enabled, "Native reticle color switch edits the right group")
+expect(123, config.colors.native.red, "Native red slider updates the color")
+controls["Restore Defaults"].callback()
+expect(false, config.colors.native.enabled, "Restore Defaults disables custom colors")
+expect(29, config.colors.native.red, "Restore Defaults resets color channels")
+controls.Red.callback(222)
+expect(29, config.colors.native.red, "Disabled color sliders do not edit the config")
+expect(29, controls.Red.value, "Disabled color sliders return to their saved value")
+controls["Fixed Color"].callback(true)
+controls.Red.callback(222)
+expect(222, config.colors.native.red, "Enabled color sliders follow the reset table")
+do
+    local oldNewObject, oldIsDefined = NewObject, IsDefined
+    local preview = {}
+    function preview:SetSize(w, h) self.width, self.height = w, h end
+    function preview:SetInteractive() end
+    function preview:SetOpacity(value) self.opacity = value end
+    function preview:SetTintColor(r, g, b) self.red, self.green, self.blue = r, g, b end
+    function preview:Reparent(parent) self.parent = parent end
+    NewObject = function() return preview end
+    IsDefined = function(value) return value ~= nil end
+    local parent = {}
+    local sliderRoot = {}
+    function sliderRoot:SetInteractive(value) self.interactive = value end
+    function sliderRoot:SetOpacity(value) self.opacity = value end
+    controls.Red.controller = { GetRootWidget = function() return sliderRoot end }
+    previews["/immersiveCrosshairRules/colorNative"](parent)
+    expect(parent, preview.parent, "Attach the color preview to settings")
+    expect(222, preview.red, "Preview starts at the configured color")
+    controls.Red.callback(87)
+    expect(87, preview.red, "Preview follows slider changes")
+    controls["Fixed Color"].callback(false)
+    expect(false, sliderRoot.interactive, "Disabled RGB slider is not interactive")
+    expect(0.35, sliderRoot.opacity, "Disabled RGB slider is dimmed")
+    controls.Red.callback(70)
+    expect(87, config.colors.native.red, "Disabled RGB slider does not change the color")
+    controls["Fixed Color"].callback(true)
+    expect(true, sliderRoot.interactive, "Enabling color reactivates the RGB slider")
+    NewObject, IsDefined = oldNewObject, oldIsDefined
+end
 
 -- Minimal Ink doubles exercise visibility ownership and teardown without CET.
 IsDefined = function(value) return value ~= nil end
@@ -430,7 +489,7 @@ do
     ss.Crosshair = gamePSMCrosshairStates.HipFire
     expect("dot", Rules.evaluate(reader.read(), Config.defaults()), "The ADS dot uses the upper-body state during the transition")
     ss.Crosshair = gamePSMCrosshairStates.Sprint
-    expect(true, reader.read().sprinting, "Read native sprint state")
+
     expect(true, reader.read().transient, "Sprint remains a protected transition for other reticles")
     ss.Crosshair = gamePSMCrosshairStates.HipFire
     right = entity(13)
@@ -488,6 +547,7 @@ CName = {
     new = function(value) return setmetatable({ hash = value, value = namePool[value] and value or "" }, nameType) end,
 }
 inkEAnchor = { Centered = 1 }
+HDRColor = { new = function(value) return value end }
 local function widget(class, parent, name)
     name = name or "root"
     CName.add(name)
@@ -500,28 +560,30 @@ local function widget(class, parent, name)
     function self:GetState() return self.state end
     function self:SetState(value) self.state = value end
     function self:IsVisible() return self.visible end
-    function self:SetVisible(value) self.visible = value; self.writes = self.writes + 1 end
+    function self:SetVisible(value)
+        if value and self.tint then self.redWhenShown = self.tint[1] end
+        self.visible = value; self.writes = self.writes + 1
+    end
     function self:RemoveChild(child) child.parent = nil end
     function self:Reparent(value) self.parent = value end
     function self:SetAtlasResource(atlas) self.atlas = atlas end
     function self:SetTexturePart(part) self.texturePart = part.value end
     function self:BindProperty(_, value) self.colorBinding = value.hash end
+    function self:UnbindProperty() self.colorBinding = nil end
+    function self:SetTintColor(r, g, b, a)
+        if type(r) == "table" then self.hdr = r else self.tint = {r, g, b, a}; self.hdr = { Red = r / 255, Green = g / 255, Blue = b / 255, Alpha = a / 255 } end
+    end
+    function self:GetTintColor() return self.hdr or { Red = 0.1, Green = 0.2, Blue = 0.3, Alpha = 0.8 } end
     function self:SetTranslation(x, y) self.x, self.y = x, y end
     function self:SetRotation(value) self.rotation = value end
     function self:SetSize(width, height) self.width, self.height = width, height end
-    for _, method in ipairs({ "SetName", "SetInteractive", "SetAnchor", "SetAnchorPoint", "SetTintColor", "SetStyle",
+    for _, method in ipairs({ "SetName", "SetInteractive", "SetAnchor", "SetAnchorPoint", "SetStyle",
         "SetFitToContent", "SetFontFamily", "SetFontSize", "SetTextDirect" }) do self[method] = function() end end
     return self
 end
 local dot, panel, text
-local customWidgets = {}
 NewObject = function(class)
     if class == "inkImageWidget" then dot = widget(class); return dot end
-    if class == "inkRectangleWidget" then
-        local rectangle = widget(class)
-        customWidgets[#customWidgets + 1] = rectangle
-        return rectangle
-    end
     if class == "inkVerticalPanelWidget" then panel = widget(class); return panel end
     if class == "inkTextWidget" then text = widget(class); return text end
 end
@@ -627,9 +689,6 @@ expect(0.5, fluffText.opacity, "Apply opacity to mapped Smart reticle text")
 expect(1, lock.opacity, "Preserve Smart target lock opacity")
 hud.apply(singleSmart, "vanilla", false, nil, "weaponType.smart", 100)
 expect(1, fluffText.opacity, "Restore mapped Smart reticle text opacity")
-expect("custom reticle unsupported: CrosshairGameController_Smart_Rifl", hud.apply(singleSmart, "triad"), "Unsupported special layout keeps its native reticle")
-expect("native HUD: CrosshairGameController_Smart_Rifl", hud.apply(singleSmart, "vanilla", false, nil, "weaponType.smart", 100, "brackets"),
-    "Global override leaves the Smart layout native")
 activeRoot:SetVisible(false)
 controller.m_hasSmartLink = false
 expect("native Smart frame hidden, HUD Smart Link: false", hud.apply(state(smart, nil, true, false), "vanilla", true, nil, "disabled"),
@@ -654,6 +713,32 @@ controller.m_targetColorChange = nil
 expect(0.4, dot.opacity, "Apply opacity before displaying a new dot")
 expect([[base\gameplay\gui\widgets\crosshair\master_crosshair.inkatlas]], dot.atlas, "Use the shipped melee atlas")
 expect("dot", dot.texturePart, "Use the shipped melee dot art")
+local testColors = Config.defaults().colors
+testColors.dot.enabled, testColors.dot.red, testColors.dot.green, testColors.dot.blue = true, 250, 30, 5
+hud.setColors(testColors)
+hud.apply(pair, "none")
+hud.apply(pair, "dot")
+expect(nil, dot.colorBinding, "Custom dot color is detached from the game style")
+expect(250, dot.tint[1], "Custom dot red channel")
+expect(250, dot.redWhenShown, "Apply the dot color before showing it")
+expect(30, dot.tint[2], "Custom dot green channel")
+expect(5, dot.tint[3], "Custom dot blue channel")
+testColors.dot.hostileEnabled, testColors.dot.hostileRed, testColors.dot.hostileGreen, testColors.dot.hostileBlue = true, 12, 200, 34
+hud.syncColor(controller, CName.new("Hostile"))
+expect(12, dot.tint[1], "Hostile dot uses its configured red channel")
+expect(200, dot.tint[2], "Hostile dot uses its configured green channel")
+hud.syncColor(controller, CName.new("Civilian"))
+expect(250, dot.tint[1], "Dot returns to its normal color after target loss")
+testColors.dot.enabled = false
+hud.syncColor(controller, CName.new("Hostile"))
+expect(12, dot.tint[1], "Enemy color works without overriding the normal color")
+hud.syncColor(controller, CName.new("Civilian"))
+expect("Crosshair.dotColor", dot.colorBinding, "Target loss restores game style when normal color is disabled")
+testColors.dot.hostileEnabled = false
+testColors.dot.enabled = false
+hud.apply(pair, "dot")
+expect("Crosshair.dotColor", dot.colorBinding, "Disabling custom color restores the dot style")
+hud.setColors(nil)
 expect(false, mark.visible, "Dot suppresses the main marks")
 expect(false, smartDeadeyeDot.visible, "Do not display a second Deadeye dot")
 expect(false, fluffMark.visible, "Dot hides the Smart frame decorations")
@@ -715,101 +800,11 @@ hud.apply(state(power, nil, false, false), "vanilla", false, nil, "weaponType.pi
 expect(0.4, centerMark.opacity, "Respect a changed game opacity")
 hud.release()
 expect(0.8, centerMark.opacity, "Restore the game's latest opacity on release")
-hud.apply(state(power, nil, false, false), "brackets", false, nil, "weaponType.pistol", 50)
-expect(8, #customWidgets, "Create the Brackets reticle")
-expect(true, customWidgets[1].visible, "Show the custom reticle")
-expect(true, dot.visible, "E3 includes the center dot")
-expect("Hostile", dot.state.value, "E3 dot follows target state")
-expect("Hostile", customWidgets[1].state.value, "E3 marks follow target state")
-expect("Crosshair.dotColor", dot.colorBinding, "Dot uses the game's dot color")
-expect("Crosshair.mainColor", customWidgets[1].colorBinding, "Reticle lines use the game's main color")
-expect(34, customWidgets[7].x, "E3 reticle has wider spacing")
-expect(45, customWidgets[5].rotation, "Left E3 upper segment faces outward")
-expect(-45, customWidgets[6].rotation, "Left E3 lower segment faces outward")
-expect(-45, customWidgets[7].rotation, "Right E3 upper segment faces outward")
-expect(45, customWidgets[8].rotation, "Right E3 lower segment faces outward")
-local e3Writes, dotWrites = customWidgets[1].writes, dot.writes
-hud.apply(state(power, nil, false, false), "brackets", false, nil, "weaponType.pistol", 50)
-expect(e3Writes, customWidgets[1].writes, "E3 avoids redundant visibility changes")
-expect(dotWrites, dot.writes, "E3 dot avoids redundant visibility changes")
-expect(0.5, customWidgets[1].opacity, "Apply opacity to the custom reticle")
-expect(false, centerMark.visible, "Custom reticle suppresses native marks")
-hud.apply(state(power, nil, false, false), "triad")
-expect(11, #customWidgets, "Create the Triad reticle")
-expect(1.5, customWidgets[9].width, "The vertical Crysis line is slightly thinner")
-expect(2, customWidgets[10].width, "The diagonal Crysis line keeps its width")
-expect(false, customWidgets[1].visible, "Switching styles hides Brackets")
-expect(true, customWidgets[9].visible, "Show Triad")
-expect(false, dot.visible, "Crysis does not use the E3 center dot")
-targetState = "Civilian"
-hud.syncColor(simple)
-expect("Civilian", customWidgets[9].state.value, "Crysis follows the game's target state")
-hud.syncColor(simple, CName.new("Hostile"))
-expect("Hostile", customWidgets[9].state.value, "Use the exact state supplied by the game event")
-local unrelated = widget("CrosshairGameController_Melee")
-unrelated.IsActive = function() return true end
-hud.syncColor(unrelated, CName.new("Civilian"))
-expect("Hostile", customWidgets[9].state.value, "Ignore target states from unrelated HUD controllers")
-local nativeTarget = widget("inkCanvasWidget")
-nativeTarget:SetState(CName.new("Hostile"))
-simple.m_targetColorChange = { widget = nativeTarget }
-hud.syncColor(simple)
-expect("Hostile", customWidgets[9].state.value, "Keep the state applied by the game when the later callback runs")
-hud.syncColor(simple, CName.new("Civilian"))
-expect("Civilian", customWidgets[9].state.value, "Use the next native state when the target changes")
-simple.m_targetColorChange = nil
-local hipDistance = -customWidgets[9].y
-hud.updateSpread(simple, { X = 50, Y = 50 })
-expect(true, -customWidgets[9].y > hipDistance, "Crysis expands with bullet spread")
-local spreadDistance = -customWidgets[9].y
-hud.apply(state(power, nil, true, false), "triad")
-expect(true, -customWidgets[9].y < spreadDistance, "Crysis tightens while aiming")
-local sprint = state(power, nil, false, false)
-sprint.sprinting, sprint.transient = true, true
-activeRoot:SetVisible(false)
-expect("custom reticle: triad", hud.apply(sprint, "triad"), "Crysis remains visible while sprinting")
-expect(true, -customWidgets[9].y > spreadDistance, "Crysis expands while sprinting")
-expect(true, customWidgets[9].visible, "Show the sprint reticle even when the game hides its normal root")
-activeRoot:SetVisible(true)
-activeRoot:SetVisible(false)
-expect("waiting for native reticle: CrosshairGameController_Simple",
-    hud.apply(state(power, nil, false, false), "triad"), "Respect a hidden native reticle root")
-expect(false, customWidgets[9].visible, "Hide Triad with the native root")
-activeRoot:SetVisible(true)
-expect("custom reticle: brackets", hud.apply(state(power, nil, false, false), "vanilla", false, nil, "weaponType.pistol", 100, "brackets"),
-    "Global E3 override replaces the normal visible crosshair")
-expect("custom reticle: triad", hud.apply(state(power, tech, true, true), "vanilla", false, nil, "dual", 100, "triad"),
-    "Global Crysis override applies to vanilla dual wield")
-expect("custom reticle: brackets", hud.apply(state(unknown, nil, false, false), "vanilla", false, nil, "weaponType.unknown", 100, "brackets"),
-    "Normal crosshairs also work for unknown weapons")
-local unclassified = weapon("unclassified", "unknown")
-expect("native HUD: CrosshairGameController_Simple", hud.apply(state(unclassified, nil, false, false), "vanilla", false, nil, "weaponType.unknown", 100, "brackets"),
-    "Do not override when Smart classification is unavailable")
-expect("native HUD", hud.apply(state(power, nil, false, false), "vanilla", false, nil, "disabled", 100, "brackets"),
-    "Disabled mod does not replace a crosshair")
-expect("custom reticle: brackets", hud.apply(state(power, nil, false, false), "vanilla", false, nil, "profile.vanilla", 100, "brackets"),
-    "Explicit override also works with the Vanilla profile")
-expect("native HUD: CrosshairGameController_Simple", hud.apply(state(sniper, nil, true, false), "vanilla", false, nil, "profile.vanilla", 100, "brackets"),
-    "Sniper ADS is protected even with the Vanilla profile")
-expect("native HUD", hud.apply(state(power, nil, false, false, "vision"), "vanilla", false, nil, "vision", 100, "brackets"),
-    "Special HUD contexts remain native")
-expect("custom reticle: brackets", hud.apply(state(power, nil, false, false), "dot", false, nil, "weaponType.pistol", 100, "brackets"),
-    "E3 override replaces a pistol Dot rule")
-expect("custom reticle: triad", hud.apply(state(power, nil, false, false), "none", false, nil, "weaponType.pistol", 100, "triad"),
-    "Crysis override replaces a pistol None rule")
-expect("reticle and Deadeye marks: CrosshairGameController_Simple", hud.apply(state(power, nil, false, false), "none", false, nil, "weaponType.pistol", 100, "off"),
-    "Turning the override off restores the pistol None rule")
-expect(false, customWidgets[9].visible, "Turning the override off hides the Crysis reticle")
-expect("custom reticle: brackets", hud.apply(state(power, tech, false, true), "none", false, nil, "dual", 100, "brackets"),
-    "Override replaces the dual wield None rule for ordinary weapons")
-expect("native HUD: CrosshairGameController_Simple", hud.apply(state(smart, nil, false, false), "vanilla", false, nil, "weaponType.smart", 100, "brackets"),
-    "Smart is protected even if it uses the simple controller")
-expect("center dot", hud.apply(state(power, smart, true, true), "dot", false, nil, "dual", 100, "brackets"),
-    "Mixed Smart dual wield does not receive the ordinary firearm override")
-expect("reticle and Deadeye marks: CrosshairGameController_Simple", hud.apply(state(gorilla, nil, false, false), "none", false, nil, "weaponType.gorillaArms", 100, "brackets"),
-    "Cyberware remains controlled by its own rule")
-hud.apply(state(power, nil, false, false), "none")
-expect(false, customWidgets[9].visible, "None hides custom reticles")
+hud.apply(state(power, nil, false, false), "dot", false, nil, "weaponType.pistol", 20, 70)
+expect(0.7, dot.opacity, "Dot opacity is independent of vanilla opacity")
+expect(0.16, centerMark.opacity, "Vanilla marks use their independent opacity")
+hud.apply(state(power, nil, false, false), "vanilla", false, nil, "weaponType.pistol", 50, 70)
+expect(0.4, centerMark.opacity, "Vanilla uses its opacity after switching from dot")
 hud.apply(state(power, nil, false, false), "none")
 hud.apply(state(power, nil, false, false, "safe"), "vanilla", false, nil, "safe")
 expect(false, centerMark.visible, "Keep owned marks hidden through the safe transition")
@@ -939,6 +934,25 @@ hud.apply(mantisState, "vanilla")
 expect(false, dot.visible, "Vanilla removes the custom Mantis dot")
 expect(true, mantisDot.visible, "Vanilla restores the native Mantis reticle")
 expect(true, lastCorner.visible, "Vanilla restores all suppressed corners")
+local nativeColors = Config.defaults().colors
+nativeColors.native.enabled, nativeColors.native.red, nativeColors.native.green, nativeColors.native.blue = true, 255, 0, 0
+hud.setColors(nativeColors)
+hud.apply(mantisState, "vanilla")
+expect(1, mantisDot.hdr.Red, "Tint the mapped Mantis dot")
+expect(1, firstCorner.hdr.Red, "Tint a mapped Mantis corner")
+expect(nil, mantisCharge.hdr, "Leave Mantis charge feedback alone")
+nativeColors.native.hostileEnabled, nativeColors.native.hostileRed, nativeColors.native.hostileGreen, nativeColors.native.hostileBlue = true, 0, 255, 0
+hud.syncColor(mantis, CName.new("Hostile"))
+expect(1, mantisDot.hdr.Green, "Mantis hostile tint follows the game target state")
+hud.syncColor(mantis, CName.new("Civilian"))
+expect(1, mantisDot.hdr.Red, "Mantis returns to its configured normal tint")
+nativeColors.native.hostileEnabled = false
+lastCorner.hdr = { Red = 0.6, Green = 0.7, Blue = 0.8, Alpha = 0.9 }
+nativeColors.native.enabled = false
+hud.apply(mantisState, "vanilla")
+expect(0.1, mantisDot.hdr.Red, "Restore the original Mantis dot tint")
+expect(0.6, lastCorner.hdr.Red, "Do not overwrite a tint changed by the game")
+hud.setColors(nil)
 hud.clear()
 
 local wireRoot = widget("inkCanvasWidget", root)
@@ -1115,23 +1129,26 @@ if arg and arg[1] and arg[2] then
     local function warn(message) warnings[#warnings + 1] = message end
     local fileConfig, save = Config.open(path, json, warn)
     expect(Config.schemaVersion, json.decode(read(path)).schemaVersion, "Create config automatically")
-    fileConfig.opacity = 55
+    fileConfig.opacityNative = 55
+    fileConfig.colors.dot.enabled, fileConfig.colors.dot.red = true, 213
     expect(true, save(fileConfig), "Persist edited settings")
-    expect(55, json.decode(read(path)).opacity, "Read persisted field")
+    expect(55, json.decode(read(path)).opacityNative, "Read persisted field")
+    expect(213, json.decode(read(path)).colors.dot.red, "Persist the RGB color")
+    expect(true, Config.open(path, json, warn).colors.dot.enabled, "Reload custom color settings")
     expect(nil, json.decode(read(path)).dualModWeaponTypes, "Retired dual-wield switch is not saved")
     local originalRename = os.rename
     os.rename = function(old, new)
         if old == path .. ".tmp" then return nil, "simulated rename failure" end
         return originalRename(old, new)
     end
-    fileConfig.opacity = 80
+    fileConfig.opacityNative = 80
     expect(false, save(fileConfig), "Failed installation of new settings")
     os.rename = originalRename
-    expect(55, json.decode(read(path)).opacity, "Failed save keeps last good settings")
+    expect(55, json.decode(read(path)).opacityNative, "Failed save keeps last good settings")
     expect(true, save(fileConfig), "Retry save")
     put(path, "{broken JSON")
     local recovered = Config.open(path, json, warn)
-    expect(55, recovered.opacity, "Recover last good backup")
+    expect(55, recovered.opacityNative, "Recover last good backup")
     expect("{broken JSON", read(path .. ".invalid"), "Keep original invalid data")
     put(path, '{"schemaVersion":2,"activeProfile":"adsOnly","debug":true}')
     local upgraded = Config.open(path, json, warn)
@@ -1164,12 +1181,12 @@ if arg and arg[1] and arg[2] then
     put(path, '{"schemaVersion":8,"activeProfile":"custom","weaponType":{"pistol":"dot"}}')
     Config.open(path, json, warn)
     local migratedOpacity = json.decode(read(path))
-    expect(100, migratedOpacity.opacity, "Persist default opacity on upgrade")
+    expect(100, migratedOpacity.opacityNative, "Persist default opacity on upgrade")
     expect("dot", migratedOpacity.weaponType.pistol, "Keep settings during opacity upgrade")
     put(path, '{"schemaVersion":10,"activeProfile":"custom","general":{"single":"triad"},"weaponType":{"pistol":"brackets","shotgun":"dot"}}')
     Config.open(path, json, warn)
     local upgradedReticles = json.decode(read(path))
-    expect("off", upgradedReticles.crosshairOverride, "New override is disabled after file migration")
+    expect(nil, upgradedReticles.crosshairOverride, "Retired override is removed after file migration")
     expect("vanilla", upgradedReticles.general.single, "Retired shared reticle migrates in saved file")
     expect("vanilla", upgradedReticles.weaponType.pistol, "Retired weapon reticle migrates in saved file")
     expect("dot", upgradedReticles.weaponType.shotgun, "Other saved weapon choices survive file migration")

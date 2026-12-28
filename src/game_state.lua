@@ -75,7 +75,6 @@ function GameState.new(dualMod)
         local stateId = psm:GetInt(keys.Crosshair)
         state.crosshairState = stateId
         state.reticleAiming = stateId == aim
-        state.sprinting = stateId == sprint
         state.transient = stateId == default or stateId == reload or stateId == sprint
         local nativeDual = psm:GetBool(keys.IsDualWielding)
         local right = GameObject.GetRightActiveWeapon(player)

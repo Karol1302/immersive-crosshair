@@ -5,6 +5,9 @@ local SwitchTrace = (function()
     local lastMarks = {}
     local watched, watchUntil, nextWatch, lastWatched
     local lastEvent = {}
+    local lastTarget
+    local lastColor = {}
+    local lastNative
     local count, limit = 0, 1200
     local events = {
         OnInitialize = true, OnPlayerAttach = true, OnPlayerDetach = true, OnUninitialize = true,
@@ -38,6 +41,17 @@ local SwitchTrace = (function()
         return clean(config.weaponType[kind] or config.weaponType.unknown)
     end
 
+    local function color(config, kind)
+        local entry = config.colors and config.colors[kind]
+        if not entry or not entry.enabled then return "game" end
+        return clean(entry.red) .. "," .. clean(entry.green) .. "," .. clean(entry.blue)
+    end
+    local function enemyColor(config, kind)
+        local entry = config.colors and config.colors[kind]
+        if not entry or not entry.hostileEnabled then return "game" end
+        return clean(entry.hostileRed) .. "," .. clean(entry.hostileGreen) .. "," .. clean(entry.hostileBlue)
+    end
+
     local function safe(action)
         local ok, err = pcall(action)
         if not ok then pcall(log, "diagnostic error=" .. clean(err)) end
@@ -45,7 +59,7 @@ local SwitchTrace = (function()
 
     local trace = {}
     function trace.start()
-        safe(function() log("START diagnostic build 1.0.2-beta.3 menu test; weapon=name/id/itemType/type/evolution/metadataReady") end)
+        safe(function() log("START diagnostic build 1.1.0-alpha.9 color and opacity test; weapon=name/id/itemType/type/evolution/metadataReady") end)
     end
     function trace.event(class, method)
         if not events[method] then return end
@@ -62,6 +76,32 @@ local SwitchTrace = (function()
             local value = "controller=" .. clean(class) .. " | controllerWeapon=" .. clean(item)
                 .. " | expected=" .. clean(expected) .. " | left=" .. clean(left) .. " | active=" .. clean(active)
             if value ~= lastController then lastController = value; log(value) end
+        end)
+    end
+    function trace.target(class, state)
+        safe(function()
+            local value = "targetState=" .. clean(state and state.value) .. " | controller=" .. clean(class)
+            if value ~= lastTarget then lastTarget = value; log(value) end
+        end)
+    end
+    function trace.color(kind, state, wanted, success)
+        safe(function()
+            local value = "color=" .. clean(kind) .. " | target=" .. clean(state and state.value)
+                .. " | chosen=" .. clean(wanted or "game") .. " | ok=" .. clean(success)
+            if value ~= lastColor[kind] then lastColor[kind] = value; log(value) end
+        end)
+    end
+    function trace.native(parts, state)
+        safe(function()
+            local sample
+            for _, part in ipairs(parts or {}) do
+                if IsDefined(part.widget) then
+                    local ok, value = pcall(function() return part.widget:GetTintColor() end)
+                    if ok and value then sample = string.format("%.3f,%.3f,%.3f", value.Red, value.Green, value.Blue); break end
+                end
+            end
+            local value = "nativeColor=" .. clean(sample) .. " | target=" .. clean(state and state.value)
+            if value ~= lastNative then lastNative = value; log(value) end
         end)
     end
     function trace.marks(stage, class, parts, root, outgoing, isVisible)
@@ -126,7 +166,9 @@ local SwitchTrace = (function()
                 .. " | enabled=" .. clean(config.enabled) .. " | profile=" .. clean(config.activeProfile)
                 .. " | singleSetting=" .. clean(config.general.single) .. " | dualSetting=" .. clean(config.general.dual)
                 .. " | rightSetting=" .. weaponRule(state.right, config) .. " | leftSetting=" .. weaponRule(state.left, config)
-                .. " | opacity=" .. clean(config.opacity) .. " | override=" .. clean(config.crosshairOverride)
+                .. " | opacityNative=" .. clean(config.opacityNative) .. " | opacityDot=" .. clean(config.opacityDot)
+                .. " | configuredColors=" .. color(config, "dot") .. "/" .. color(config, "native")
+                .. " | enemyColors=" .. enemyColor(config, "dot") .. "/" .. enemyColor(config, "native")
                 .. " | decision=" .. clean(decision)
                 .. " | rule=" .. clean(reason) .. " | result=" .. clean(result)
             if value ~= lastSnapshot then

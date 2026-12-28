@@ -10,6 +10,7 @@ local stateReader, hud, config, save
 local needsUpdate = false
 local elapsed = 0
 local previous, decision, reason
+local nativeColorAvailable = false
 
 local function changed()
     needsUpdate = true
@@ -31,11 +32,12 @@ local function refresh(force, controller)
         decision, reason = Rules.evaluate(state, config)
     end
     previous = state
-    hud.apply(state, decision, false, controller, reason, config.opacity, config.crosshairOverride)
+    hud.apply(state, decision, false, controller, reason, config.opacityNative, config.opacityDot)
 end
 
 local function isPassive()
-    return not config.enabled or (config.activeProfile == "vanilla" and config.opacity == 100 and config.crosshairOverride == "off")
+    return not config.enabled or (config.activeProfile == "vanilla" and config.opacityNative == 100
+        and not (nativeColorAvailable and (config.colors.native.enabled or config.colors.native.hostileEnabled)))
 end
 
 local function guarded(label, action)
@@ -71,6 +73,10 @@ registerForEvent("onInit", guarded("Initialization failed", function()
     if dualMod then print("[Immersive Crosshair] Optional dual-wield mod detected.") end
     hud = Hud.new(log.warn)
     config, save = Config.open("config.json", json, log.warn)
+    local settingsAvailable, nativeSettings = pcall(GetMod, "nativeSettings")
+    if not settingsAvailable or type(nativeSettings) ~= "table" then nativeSettings = nil end
+    nativeColorAvailable = nativeSettings ~= nil
+    hud.setColors(nativeSettings and config.colors or nil)
 
     local container = "gameuiCrosshairContainerController"
     local controller = "gameuiCrosshairBaseGameController"
@@ -104,16 +110,14 @@ registerForEvent("onInit", guarded("Initialization failed", function()
     hook(ObserveAfter, "CrosshairGameController_Simple", "ApplyCrosshairGUIState", function(self, state)
         if not isPassive() then hud.syncColor(self, state) end
     end)
-    hook(ObserveAfter, "CrosshairGameController_Simple", "OnBulletSpreadChanged", function(self, spread)
-        if not isPassive() then hud.updateSpread(self, spread) end
-    end)
     hook(ObserveAfter, "CrosshairGameController_Launcher", "OnPSMLeftHandCyberwareStateChanged", reticleChanged)
     for _, method in ipairs({ "OnItemAddedToSlot", "OnItemRemovedFromSlot", "OnUpperBodyStateChange", "OnVehicleStateChange" }) do
         hook(ObserveAfter, "PlayerPuppet", method, changed)
     end
 
     local ok, errorMessage = pcall(function()
-        Settings.bind(GetMod("nativeSettings"), config, function()
+        Settings.bind(nativeSettings, config, function()
+            hud.setColors(config.colors)
             save(config)
             if isPassive() then hud.release() end
             changed()

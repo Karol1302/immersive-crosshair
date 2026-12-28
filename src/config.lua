@@ -1,5 +1,13 @@
 local Rules = require("rules")
-local Config = { schemaVersion = 13 }
+local Config = { schemaVersion = 15 }
+
+local function colorDefaults()
+    local result = {}
+    for _, key in ipairs({ "dot", "native" }) do
+        result[key] = { enabled = false, red = 29, green = 235, blue = 255, hostileEnabled = false, hostileRed = 255, hostileGreen = 0, hostileBlue = 0 }
+    end
+    return result
+end
 
 local function contains(values, value)
     for _, choice in ipairs(values) do
@@ -100,19 +108,37 @@ function Config.normalize(data)
     data.dualModWeaponTypes = nil
     data.debug, data.debugLogging = nil, nil
     if oldSchema < 8 then data.color = nil end
-    if type(data.opacity) ~= "number" or data.opacity < 0 or data.opacity > 100 or data.opacity ~= math.floor(data.opacity) then
-        data.opacity = 100
+    local function opacity(value)
+        if type(value) ~= "number" or value < 0 or value > 100 or value ~= math.floor(value) then return 100 end
+        return value
     end
+    local oldOpacity = opacity(data.opacity)
+    data.opacityNative = opacity(data.opacityNative == nil and oldOpacity or data.opacityNative)
+    data.opacityDot = opacity(data.opacityDot == nil and oldOpacity or data.opacityDot)
+    data.opacity = nil
+    data.crosshairOverride = nil
     data.general = object(data.general)
     data.weaponType = object(data.weaponType)
     data.special = object(data.special)
+    data.colors = object(data.colors)
+    data.colors.custom, data.colors.brackets, data.colors.triad = nil, nil, nil
+    local colors = colorDefaults()
+    for key, default in pairs(colors) do
+        local color = object(data.colors[key])
+        if type(color.enabled) ~= "boolean" then color.enabled = false end
+        if type(color.hostileEnabled) ~= "boolean" then color.hostileEnabled = false end
+        for _, channel in ipairs({ "red", "green", "blue", "hostileRed", "hostileGreen", "hostileBlue" }) do
+            local value = color[channel]
+            if type(value) ~= "number" or value ~= math.floor(value) or value < 0 or value > 255 then color[channel] = default[channel] end
+        end
+        data.colors[key] = color
+    end
     if oldSchema < 11 then
         if data.general.single == "brackets" or data.general.single == "triad" then data.general.single = "vanilla" end
         for _, key in ipairs(Rules.weaponTypes) do
             if data.weaponType[key] == "brackets" or data.weaponType[key] == "triad" then data.weaponType[key] = "vanilla" end
         end
     end
-    if not contains(Rules.crosshairOverrides, data.crosshairOverride) then data.crosshairOverride = "off" end
     if oldSchema < 3 then migrateLegacy(data) end
     if oldSchema < 4 then migrateWeaponTypes(data) end
     if oldSchema < 5 then splitCyberware(data) end
@@ -143,8 +169,8 @@ end
 function Config.reset(data)
     Config.applyProfile(data, "minimalDualAds")
     data.enabled = true
-    data.opacity = 100
-    data.crosshairOverride = "off"
+    data.opacityNative, data.opacityDot = 100, 100
+    data.colors = colorDefaults()
 end
 
 local function read(path)

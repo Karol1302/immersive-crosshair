@@ -3,7 +3,6 @@ local Rules = {}
 Rules.profiles = { "minimalDualAds", "smartOnly", "vanilla", "custom" }
 Rules.modes = { "vanilla", "none", "dot" }
 Rules.firearmModes = { "vanilla", "none", "dot", "dotHipVanillaAds" }
-Rules.crosshairOverrides = { "off", "brackets", "triad" }
 Rules.nativeDotModes = { "dot", "none" }
 Rules.behaviorModes = { "vanilla", "none", "dot", "vanillaAds", "dotAds", "dotHipVanillaAds" }
 Rules.singleModes = { "byType", unpack(Rules.behaviorModes) }

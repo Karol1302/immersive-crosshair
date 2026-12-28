@@ -8,7 +8,6 @@ local Perf = (function()
         timings = {
             refresh = { count = 0, total = 0, max = 0 },
             color = { count = 0, total = 0, max = 0 },
-            spread = { count = 0, total = 0, max = 0 },
         }
     end
 
@@ -27,7 +26,7 @@ local Perf = (function()
         local memoryText = ok and string.format("%.1f", memory) or "unavailable"
         print(string.format("[Immersive Crosshair PERF] mode=%s window_s=%.1f frames=%d fps_est=%.1f frame_p95_ms_bin=%s frame_p99_ms_bin=%s shared_lua_kib=%s",
             mode, seconds, frames, frames / seconds, percentile(0.95), percentile(0.99), memoryText))
-        for _, name in ipairs({ "refresh", "color", "spread" }) do
+        for _, name in ipairs({ "refresh", "color" }) do
             local value = timings[name]
             print(string.format("[Immersive Crosshair PERF] mode=%s %s calls=%d coarse_elapsed_ms=%.0f coarse_max_ms=%.0f",
                 mode, name, value.count, value.total * 1000, value.max * 1000))

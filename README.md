@@ -9,13 +9,13 @@ By default, regular guns have no crosshair, Smart weapons keep their reticle, an
 ## Requirements
 
 - [Cyber Engine Tweaks](https://www.nexusmods.com/cyberpunk2077/mods/107)
-- [Native Settings UI](https://www.nexusmods.com/cyberpunk2077/mods/3518) for the in-game menu. Without it, the mod uses saved or default settings.
+- [Native Settings UI](https://www.nexusmods.com/cyberpunk2077/mods/3518) for the in-game menu and custom colors. Without it, other settings still work, and colors use the game's defaults.
 
 ## Install and configure
 
 Install the ZIP with Vortex or extract it into your game folder. Install updates the same way. Other mod managers may work but haven't been tested.
 
-Open **Mods → Immersive Crosshair** to change weapon settings, profiles and opacity. The experimental E3 and Crysis crosshairs are off by default and replace supported standard firearm reticles when enabled.
+Open **Mods → Immersive Crosshair** to change weapon settings, profiles, colors and opacity. The game reticle and dot have separate color and opacity settings, including optional colors for enemies.
 
 For regular pistols, **Dot** shows a dot from the hip and follows the game's crosshair while aiming. Other firearm types also offer **Dot Hip / Vanilla ADS**. The shared Single Firearms setting overrides individual firearm choices unless set to **By Weapon Type**.
 

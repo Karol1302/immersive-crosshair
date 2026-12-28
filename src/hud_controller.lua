@@ -236,10 +236,12 @@ local function fistDotStatus(parts)
 end
 
 function Hud.new(warn)
+    CName.add("Hostile")
     local container, dot, layout, launcherController, smartOutro
-    local custom = {}
-    local customFailed = {}
-    local spread, aiming, sprinting, triadDistance
+    local colors
+    local ownedColors = setmetatable({}, { __mode = "k" })
+    local failedColors = setmetatable({}, { __mode = "k" })
+    local colorWarning = false
     local outgoing = {}
     local dotFailed = false
     local reported = {}
@@ -304,6 +306,33 @@ function Hud.new(warn)
         setOpacity(group.extra, opacity)
     end
 
+    local function sameTint(a, b)
+        return a and b and math.abs(a.Red - b.Red) < 0.0001 and math.abs(a.Green - b.Green) < 0.0001
+            and math.abs(a.Blue - b.Blue) < 0.0001 and math.abs(a.Alpha - b.Alpha) < 0.0001
+    end
+
+    local function tintNative(parts, color)
+        for _, part in ipairs(parts or {}) do
+            local widget = part.widget
+            if IsDefined(widget) and (color or part.tintApplied) then
+                local ok, err = pcall(function()
+                    local current = widget:GetTintColor()
+                    if color then
+                        if not part.tintApplied or not sameTint(current, part.tintApplied) then part.tintOriginal = current end
+                        local wanted = HDRColor.new({ Red = color.red / 255, Green = color.green / 255,
+                            Blue = color.blue / 255, Alpha = part.tintOriginal.Alpha })
+                        if not sameTint(current, wanted) then widget:SetTintColor(wanted) end
+                        part.tintApplied = widget:GetTintColor()
+                    elseif part.tintApplied then
+                        if sameTint(current, part.tintApplied) and part.tintOriginal then widget:SetTintColor(part.tintOriginal) end
+                        part.tintOriginal, part.tintApplied = nil, nil
+                    end
+                end)
+                if not ok and not colorWarning then warn("Native reticle color unavailable: " .. tostring(err)); colorWarning = true end
+            end
+        end
+    end
+
     local function restore(group)
         if not group then return end
         setHidden(group.parts, false)
@@ -338,6 +367,7 @@ function Hud.new(warn)
     local function restoreOutgoing(force)
         for group in pairs(outgoing) do
             if force or not IsDefined(group.root) or not visible(group.root) then
+                tintNative(group.parts, nil)
                 restore(group)
                 fade(group, 100)
                 outgoing[group] = nil
@@ -349,23 +379,13 @@ function Hud.new(warn)
         if IsDefined(dot) and dot:IsVisible() then dot:SetVisible(false) end
     end
 
-    local function hideCustom(keep)
-        for kind, widgets in pairs(custom) do
-            if kind ~= keep then
-                for _, widget in ipairs(widgets) do
-                    if IsDefined(widget) and widget:IsVisible() then widget:SetVisible(false) end
-                end
-            end
-        end
-    end
-
     local function release()
         restoreSmartOutro(true)
+        if layout then tintNative(layout.parts, nil) end
         restore(layout)
         fade(layout, 100)
         restoreOutgoing(true)
         hideDot()
-        hideCustom()
     end
 
     local function clear()
@@ -374,15 +394,6 @@ function Hud.new(warn)
             local parent = dot:GetParentWidget()
             if IsDefined(parent) then parent:RemoveChild(dot) end
         end
-        for _, widgets in pairs(custom) do
-            for _, widget in ipairs(widgets) do
-                local parent = widget:GetParentWidget()
-                if IsDefined(parent) then parent:RemoveChild(widget) end
-            end
-        end
-        custom = {}
-        customFailed = {}
-        spread, aiming, sprinting, triadDistance = nil, nil, nil, nil
         container, dot, layout, launcherController, dotFailed = nil, nil, nil, nil, false
     end
 
@@ -409,17 +420,50 @@ function Hud.new(warn)
         if IsDefined(widget) and widget:GetState() ~= state then widget:SetState(state) end
     end
 
+    local function chosenColor(kind, state)
+        local color = colors and colors[kind]
+        if not color then return nil end
+        if state and state == CName.new("Hostile") and color.hostileEnabled then
+            return { red = color.hostileRed, green = color.hostileGreen, blue = color.hostileBlue }
+        end
+        return color.enabled and color or nil
+    end
+
+    local function applyOwnedColor(widget, kind, binding, state)
+        local color = chosenColor(kind, state)
+        local wanted = color and (color.red .. ":" .. color.green .. ":" .. color.blue) or nil
+        local current = ownedColors[widget]
+        if wanted == current then return end
+        if wanted and failedColors[widget] == wanted then return end
+        local ok, err = pcall(function()
+            if wanted then
+                if not current and widget:UnbindProperty(CName.new("tintColor")) == false then error("could not unbind tint") end
+                widget:SetTintColor(color.red, color.green, color.blue, 255)
+            else
+                if widget:BindProperty(CName.new("tintColor"), CName.new(binding)) == false then error("could not restore tint binding") end
+            end
+        end)
+        if ok then
+            ownedColors[widget] = wanted
+            failedColors[widget] = nil
+        else
+            pcall(function() widget:BindProperty(CName.new("tintColor"), CName.new(binding)) end)
+            ownedColors[widget] = nil
+            failedColors[widget] = wanted
+            if not colorWarning then warn("Custom reticle color unavailable: " .. tostring(err)); colorWarning = true end
+        end
+    end
+
     local function syncColor(controller, nativeState)
         if not IsDefined(container) or not IsDefined(controller) or not controller:IsActive()
             or not layout or classOf(controller) ~= layout.class then return end
         if not nativeState and layout.class == "CrosshairGameController_Simple" and layout.appliedState then return end
         if nativeState and layout.class == "CrosshairGameController_Simple" then layout.appliedState = nativeState end
         local state = nativeState or guiState(controller)
-        if IsDefined(dot) and dot:IsVisible() then setColorState(dot, state) end
-        for _, widgets in pairs(custom) do
-            for _, widget in ipairs(widgets) do
-                if IsDefined(widget) and widget:IsVisible() then setColorState(widget, state) end
-            end
+        if layout.nativeActive then tintNative(layout.parts, chosenColor("native", state)) end
+        if IsDefined(dot) and dot:IsVisible() then
+            setColorState(dot, state)
+            applyOwnedColor(dot, "dot", "Crosshair.dotColor", state)
         end
     end
 
@@ -449,77 +493,8 @@ function Hud.new(warn)
         if not IsDefined(dot) then return false end
         if math.abs(dot:GetOpacity() - opacity / 100) >= 0.0001 then dot:SetOpacity(opacity / 100) end
         setColorState(dot, colorState)
+        applyOwnedColor(dot, "dot", "Crosshair.dotColor", colorState)
         if not dot:IsVisible() then dot:SetVisible(true) end
-        return true
-    end
-
-    local function positionTriad()
-        local widgets = custom.triad
-        if not widgets then return end
-        local extra = spread and math.min(14, (math.abs(spread.X) + math.abs(spread.Y)) * 0.12) or 0
-        local distance = (aiming and 14 or 21) + extra * (aiming and 0.5 or 1) + (sprinting and 10 or 0)
-        if triadDistance == distance then return end
-        triadDistance = distance
-        widgets[1]:SetTranslation(0, -distance)
-        widgets[2]:SetTranslation(-distance * 0.8, distance * 0.75)
-        widgets[3]:SetTranslation(distance * 0.8, distance * 0.75)
-    end
-
-    local function updateSpread(controller, value)
-        if not IsDefined(container) or not IsDefined(controller) or not controller:IsActive()
-            or classOf(controller) ~= "CrosshairGameController_Simple" or not custom.triad then return end
-        if value and type(value.X) == "number" and type(value.Y) == "number" then
-            spread = { X = value.X, Y = value.Y }
-            if custom.triad[1]:IsVisible() then positionTriad() end
-        end
-    end
-
-    local function showCustom(kind, opacity, colorState)
-        if customFailed[kind] then return false end
-        if not custom[kind] then
-            local shapes = kind == "brackets" and {
-                { -4, -34, 2, 10, 45 }, { 4, -34, 2, 10, -45 },
-                { -4, 34, 2, 10, -45 }, { 4, 34, 2, 10, 45 },
-                { -34, -4, 2, 10, 45 }, { -34, 4, 2, 10, -45 },
-                { 34, -4, 2, 10, -45 }, { 34, 4, 2, 10, 45 },
-            } or {
-                { 0, -18, 1.5, 10, 0 }, { -15, 14, 2, 10, 45 }, { 15, 14, 2, 10, -45 },
-            }
-            local widgets = {}
-            local ok, err = pcall(function()
-                for _, shape in ipairs(shapes) do
-                    local widget = NewObject("inkRectangleWidget")
-                    widgets[#widgets + 1] = widget
-                    widget:SetInteractive(false)
-                    widget:SetAnchor(inkEAnchor.Centered)
-                    widget:SetAnchorPoint(0.5, 0.5)
-                    widget:SetSize(shape[3], shape[4])
-                    widget:SetTranslation(shape[1], shape[2])
-                    widget:SetRotation(shape[5])
-                    widget:SetTintColor(29, 235, 255, 255)
-                    widget:SetStyle([[base\gameplay\gui\widgets\crosshair\crosshair_colors.inkstyle]])
-                    widget:BindProperty(CName.new("tintColor"), CName.new("Crosshair.mainColor"))
-                    widget:SetVisible(false)
-                    widget:Reparent(container:GetRootWidget())
-                end
-            end)
-            if not ok then
-                customFailed[kind] = true
-                for _, widget in ipairs(widgets) do
-                    local parent = widget:GetParentWidget()
-                    if IsDefined(parent) then parent:RemoveChild(widget) end
-                end
-                warn("Could not create the custom reticle: " .. tostring(err))
-                return false
-            end
-            custom[kind] = widgets
-        end
-        if kind == "triad" then positionTriad() end
-        for _, widget in ipairs(custom[kind]) do
-            if math.abs(widget:GetOpacity() - opacity / 100) >= 0.0001 then widget:SetOpacity(opacity / 100) end
-            setColorState(widget, colorState)
-            if not widget:IsVisible() then widget:SetVisible(true) end
-        end
         return true
     end
 
@@ -529,22 +504,22 @@ function Hud.new(warn)
         if ok and IsDefined(item) then return EntityID.ToDebugStringDecimal(item:GetEntityID()) end
     end
 
-    local function apply(state, decision, debug, observed, reason, opacity, crosshairOverride)
+    local function apply(state, decision, debug, observed, reason, opacity, dotOpacity)
         opacity = opacity or 100
+        dotOpacity = dotOpacity or opacity
         restoreSmartOutro(false)
         local launcher = state.context == "launcher"
         local main = launcher and state.left or state.right or state.left
         local weaponHud = state.active and state.drawn and (not state.context or launcher)
         if reason == "menu" and decision == "vanilla" then
             hideDot()
-            hideCustom()
             restoreOutgoing(false)
             return "menu: holding reticle marks"
         end
-        if decision == "vanilla" and (not weaponHud or reason == "disabled" or (reason == "profile.vanilla" and opacity == 100 and (not crosshairOverride or crosshairOverride == "off")) or reason == "incompleteState") then
+        local nativeColor = colors and colors.native and (colors.native.enabled or colors.native.hostileEnabled)
+        if decision == "vanilla" and (not weaponHud or reason == "disabled" or (reason == "profile.vanilla" and opacity == 100 and not nativeColor) or reason == "incompleteState") then
             if reason == "safe" or (not state.context and (reason == "holstered" or reason == "incompleteState")) then
                 hideDot()
-                hideCustom()
                 restoreOutgoing(false)
             else
                 release()
@@ -572,32 +547,14 @@ function Hud.new(warn)
         if not class or not controller:IsActive() or launcher ~= (class == launcherClass)
             or (not launcher and main and item and item ~= main.id and (not state.dual or not state.left or item ~= state.left.id)) then
             hideDot()
-            hideCustom()
             restoreOutgoing(false)
             return "waiting for active reticle"
         end
         if smartOutro and class == "CrosshairGameController_Smart_Rifl" then restoreSmartOutro(true) end
 
-        local function ordinaryWeapon(weapon)
-            if not weapon or (weapon.evolution ~= "power" and weapon.evolution ~= "tech") then return false end
-            local kind = weapon.weaponType
-            return kind ~= "melee" and kind ~= "fists" and kind ~= "throwing" and kind ~= "gorillaArms"
-                and kind ~= "mantisBlades" and kind ~= "monowire" and kind ~= "launcher"
-        end
-        -- The opt-in override wins over per-weapon modes, but never changes special weapon HUDs.
-        if class == "CrosshairGameController_Simple" and weaponHud and reason ~= "disabled"
-            and not state.context and state.ads ~= nil and state.dual ~= nil
-            and ordinaryWeapon(main) and (not state.dual or (ordinaryWeapon(state.right) and ordinaryWeapon(state.left)))
-            and not ((state.ads or state.reticleAiming) and
-                (main.weaponType == "sniperRifle" or (state.dual and state.left and state.left.weaponType == "sniperRifle")))
-            and (crosshairOverride == "brackets" or crosshairOverride == "triad") then
-            decision = crosshairOverride
-        end
-
         local key = class .. ":" .. (item or (main and main.id) or "")
         local ref = reticleReference(controller, class)
         if not sameLayout(layout, key, ref) then
-            spread = nil
             -- Leave outgoing marks hidden until their own root finishes fading out.
             if layout then outgoing[layout] = true end
             layout = nil
@@ -627,14 +584,13 @@ function Hud.new(warn)
         restoreOutgoing(false)
         local parts = layout.parts
         fade(layout, opacity)
-        aiming = state.ads == true
-        sprinting = state.sprinting == true
         local trackFistDot = debug and main and main.weaponType == "fists" and class == "CrosshairGameController_Melee"
 
         if decision == "vanilla" then
+            layout.nativeActive = true
             hideDot()
-            hideCustom()
             restore(layout)
+            tintNative(parts, chosenColor("native", guiState(controller)))
             if debug and class == "CrosshairGameController_Smart_Rifl" then
                 if not IsDefined(layout.smartFrame) then return "native Smart frame unmapped" end
                 local status = visible(layout.smartFrame) and "native Smart frame visible" or "native Smart frame hidden"
@@ -652,59 +608,27 @@ function Hud.new(warn)
             warn("Unmapped reticle tree for " .. class .. ": " .. (ok and layout or tostring(layout)))
         end
 
-        if (decision == "dot" or decision == "brackets" or decision == "triad") and #parts == 0 then
+        if decision == "dot" and #parts == 0 then
             hideDot()
-            hideCustom()
             restore(layout)
             return "no mapped reticle marks: " .. class
         end
 
-        if (decision == "brackets" or decision == "triad") and class ~= "CrosshairGameController_Simple" then
-            hideDot()
-            hideCustom()
-            restore(layout)
-            return "custom reticle unsupported: " .. class
-        end
-
+        layout.nativeActive = false
+        tintNative(parts, nil)
         setHidden(parts, true)
         setHidden(layout.deadeye, true)
 
         if decision == "dot" and launcher and not visible(layout.root) then
             hideDot()
-            hideCustom()
             return "waiting for launcher reticle"
         end
         if decision == "dot" and not state.transient then
-            hideCustom()
-            if showDot(opacity, guiState(controller)) then return "center dot" end
+            if showDot(dotOpacity, guiState(controller)) then return "center dot" end
             restore(layout)
             return "dot unavailable: " .. class
         end
-        local sprintTriad = decision == "triad" and state.sprinting and not state.context
-        local showStyle = (decision == "brackets" or decision == "triad") and (not state.transient or sprintTriad)
-        if not showStyle or decision ~= "brackets" then hideDot() end
-        hideCustom(showStyle and decision or nil)
-        if showStyle then
-            if not visible(layout.root) and not (sprintTriad and visible(container:GetRootWidget())) then
-                hideDot()
-                hideCustom()
-                return "waiting for native reticle: " .. class
-            end
-            if decision == "triad" and not spread then
-                local ok, value = pcall(function()
-                    local defs = Game.GetAllBlackboardDefs()
-                    return Game.GetBlackboardSystem():Get(defs.UI_ActiveWeaponData):GetVector2(defs.UI_ActiveWeaponData.BulletSpread)
-                end)
-                if ok and value and type(value.X) == "number" and type(value.Y) == "number" then spread = { X = value.X, Y = value.Y } end
-            end
-            local colorState = guiState(controller)
-            if showCustom(decision, opacity, colorState) then
-                if decision ~= "brackets" or showDot(opacity, colorState) then return "custom reticle: " .. decision end
-                hideCustom()
-            end
-            restore(layout)
-            return "custom reticle unavailable: " .. class
-        end
+        hideDot()
         if decision == "dot" then return "waiting for combat stance: " .. class end
         if trackFistDot then return fistDotStatus(parts) end
         if #parts == 0 and #layout.deadeye == 0 then return "no mapped reticle marks: " .. class end
@@ -713,7 +637,8 @@ function Hud.new(warn)
     end
 
     return {
-        apply = apply, attach = attach, clear = clear, release = release, syncColor = syncColor, updateSpread = updateSpread,
+        apply = apply, attach = attach, clear = clear, release = release, syncColor = syncColor,
+        setColors = function(value) colors = value end,
         hideSmartFallbackOutro = hideSmartFallbackOutro,
         isAttached = function() return IsDefined(container) end,
     }

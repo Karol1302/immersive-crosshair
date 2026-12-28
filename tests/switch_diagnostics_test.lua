@@ -4,7 +4,7 @@ local lines, now = {}, 0
 print = function(line) lines[#lines + 1] = line end
 os.clock = function() return now end
 local trace = assert(loadstring(source .. "\nreturn SwitchTrace"))()
-local config = { enabled = true, activeProfile = "custom", crosshairOverride = "off", opacity = 100,
+local config = { enabled = true, activeProfile = "custom", opacityNative = 100, opacityDot = 100,
     general = { single = "byType", dual = "dotAds", throwing = "dotAds" },
     weaponType = { smart = "vanilla", pistol = "none", unknown = "none" } }
 local state = { active = true, drawn = true, ads = false, dual = false, crosshairState = 1,
@@ -60,5 +60,8 @@ assert(inspected == 3, "Outro inspection expires")
 IsDefined = originalIsDefined
 trace.snapshot(nil, nil, nil, nil, config, false)
 assert(lines[12]:find("diagnostic error=", 1, true), "Diagnostic errors do not propagate")
+trace.target("Simple", { value = "Hostile" })
+trace.target("Simple", { value = "Hostile" })
+assert(#lines == 13 and lines[13]:find("targetState=Hostile", 1, true), "Target diagnostics are change-based")
 print, os.clock = originalPrint, originalClock
 print("Weapon-switch diagnostic checks passed")
